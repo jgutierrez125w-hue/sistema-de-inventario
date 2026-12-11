@@ -8,7 +8,7 @@
     window.CURRENT_USER=user; window.DEMO_MODE=user.mode==="demo";
     document.body.classList.add(isAdmin?"role-admin":"role-worker");
     document.getElementById("loggedUser").textContent=`${user.name||user.email} · ${isAdmin?"Administrador":"Trabajador"}${window.DEMO_MODE?" · PRUEBA LOCAL":""}`;
-    if(!isAdmin){document.querySelector("#productForm")?.closest(".panel")?.classList.add("hidden");document.getElementById("exportCsv")?.classList.add("hidden");document.querySelector('[data-tab="history"]')?.classList.add("hidden");document.querySelector('[data-tab="requests"]')?.classList.add("hidden");}
+    if(!isAdmin){document.querySelector("#productForm")?.closest(".panel")?.classList.add("hidden");document.getElementById("exportCsv")?.classList.add("hidden");document.querySelector('[data-tab="history"]')?.classList.add("hidden");document.querySelector('[data-tab="requests"]')?.classList.add("hidden");document.getElementById("metricMoves")?.closest(".card")?.classList.add("hidden");}
     document.getElementById("logoutBtn").addEventListener("click",async()=>{if(user.mode==="demo")localStorage.removeItem("iot_demo_session");if(user.auth){try{const {signOut}=await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");await signOut(user.auth);}catch(e){}}location.replace("login.html");});
     await import("./app.js");
   };

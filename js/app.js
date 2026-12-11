@@ -16,6 +16,11 @@
   function localDb(path,method="GET",body=null){
     const root=localRoot(),parts=path.split("/").filter(Boolean);let node=root;
     if(method==="GET"){for(const part of parts){if(node==null)return null;node=node[part];}return node??null;}
+    // PATCH en la raíz: escritura de varias rutas a la vez (igual que Firebase multi-path update)
+    if(method==="PATCH" && parts.length===0){
+      for(const [p,v] of Object.entries(body||{})){const ps=p.split("/").filter(Boolean);let n=root;for(let i=0;i<ps.length-1;i++){n[ps[i]]??={};n=n[ps[i]];}if(v===null)delete n[ps[ps.length-1]];else n[ps[ps.length-1]]=v;}
+      localStorage.setItem(LOCAL_KEY,JSON.stringify(root));return body;
+    }
     for(let i=0;i<parts.length-1;i++){node[parts[i]]??={};node=node[parts[i]];}
     const key=parts[parts.length-1];if(method==="DELETE")delete node[key];else{node[key]=body;}
     localStorage.setItem(LOCAL_KEY,JSON.stringify(root));return body;
@@ -25,7 +30,7 @@
     const separator=path.includes("?")?"&":"?";
     const currentToken=window.FIREBASE_GET_TOKEN?await window.FIREBASE_GET_TOKEN():window.FIREBASE_AUTH_TOKEN;
     const authQuery=currentToken?`${separator}auth=${encodeURIComponent(currentToken)}`:"";
-    const response=await fetch(`${FIREBASE_URL}/${path}.json${authQuery}`,{method,headers:{"Content-Type":"application/json"},body:body===null?undefined:JSON.stringify(body)});
+    const response=await fetch(`${FIREBASE_URL}/${path?path+".json":".json"}${authQuery}`,{method,headers:{"Content-Type":"application/json"},body:body===null?undefined:JSON.stringify(body)});
     if(!response.ok)throw new Error(`Firebase respondió ${response.status}. Revisa conexión y reglas de la base de datos.`);
     return response.status===204?null:response.json();
   }
@@ -72,7 +77,7 @@
 
   function renderRequests() {
     if (!$("requestsTable")) return;
-    const entries = Object.entries(pendingRequests||{}).sort((a,b)=>Number(a[1].createdAt||0)-Number(b[1].createdAt||0));
+    const entries = Object.entries(pendingRequests||{}).filter(([k,r])=>(r.status||"pending")==="pending").sort((a,b)=>Number(a[1].createdAt||0)-Number(b[1].createdAt||0));
     $("pendingCount").textContent = `${entries.length} pendientes`;
     $("requestsTable").innerHTML = entries.map(([key,r])=>`<tr>
       <td>${safe(dateText(r.createdAt))}</td><td>${safe(r.code)}</td>
@@ -81,6 +86,16 @@
       <td><div class="actions"><button class="btn small-btn" data-approve="${safe(key)}">Aprobar</button><button class="btn danger small-btn" data-reject="${safe(key)}">Rechazar</button></div></td>
     </tr>`).join("");
     $("requestsEmpty").classList.toggle("hidden",entries.length>0);
+  }
+
+  // Trabajador: ver el resultado de sus propias solicitudes
+  function renderMyRequests() {
+    if (!$("myRequestsTable")) return;
+    const uid = window.CURRENT_USER?.uid;
+    const label = {pending:'<span class="pill low">Pendiente</span>',approved:'<span class="pill ok">Aprobada</span>',rejected:'<span class="pill out">Rechazada</span>'};
+    const rows = Object.values(pendingRequests||{}).filter(r=>r.requestedByUid===uid).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0));
+    $("myRequestsTable").innerHTML = rows.map(r=>`<tr><td>${safe(dateText(r.createdAt))}</td><td>${safe(r.code)}</td><td>${safe(r.name)}</td><td>${label[r.status||"pending"]||safe(r.status)}</td><td>${safe(r.reviewedBy||"—")}</td></tr>`).join("");
+    $("myRequestsEmpty").classList.toggle("hidden", rows.length>0);
   }
 
   async function refreshData() {
@@ -94,12 +109,12 @@
       renderProducts();
       if(window.CURRENT_USER?.role==="admin"){renderHistory();renderRequests();renderLowStockAlerts();}
       showConnectionMode();
+      renderMyRequests();
     }catch(error){
-      // Si la base de datos no responde, se cambia claramente a datos locales para permitir probar la interfaz.
-      window.DEMO_MODE=true;
-      products=localDb("products")||{};movements=localDb("movements")||{};pendingRequests=localDb("pendingProducts")||{};
-      renderProducts();if(window.CURRENT_USER?.role==="admin"){renderHistory();renderRequests();renderLowStockAlerts();}
-      showConnectionMode();setMessage("scanMessage","Sin conexión con Firebase. Estás en modo de prueba local; los cambios quedan guardados solo en este navegador.","error");
+      // Con sesión de Firebase NO se cambia a modo local: así nunca se guarda en el navegador creyendo que fue a Firebase.
+      console.error(error);
+      const el=$("connectionStatus"); if(el){el.textContent="● Sin conexión con Firebase";el.style.color="#ffb4b4";}
+      setMessage("scanMessage","No se pudo leer Firebase ("+(error.message||"error")+"). Revisa internet y reglas. Los cambios NO se están guardando.","error");
     }
   }
   function switchTab(name) {
@@ -208,7 +223,7 @@
       e.preventDefault();
       const code=cleanCode($("requestCode").value), name=cleanCode($("requestName").value);
       const duplicate=Object.values(products||{}).some(p=>cleanCode(p.code)===code);
-      const alreadyPending=Object.values(pendingRequests||{}).some(p=>cleanCode(p.code)===code);
+      const alreadyPending=Object.values(pendingRequests||{}).some(p=>cleanCode(p.code)===code && (p.status||"pending")==="pending");
       if(!code||!name){setMessage("workerRequestMessage","El código y el nombre son obligatorios.","error");return;}
       if(duplicate||alreadyPending){setMessage("workerRequestMessage",duplicate?"Ese producto ya está registrado.":"Ya existe una solicitud pendiente para ese código.","error");return;}
       const stock=Number($("requestStock").value), minimum=Number($("requestMinimum").value);
@@ -225,6 +240,7 @@
     });
   }
 
+  const reviewFields=(key,status)=>({[`pendingProducts/${key}/status`]:status,[`pendingProducts/${key}/reviewedBy`]:window.CURRENT_USER?.name||window.CURRENT_USER?.email||"Administrador",[`pendingProducts/${key}/reviewedAt`]:Date.now()});
   if ($("requestsTable")) {
     $("requestsTable").addEventListener("click", async e => {
       const approve=e.target.closest("[data-approve]"), reject=e.target.closest("[data-reject]");
@@ -238,13 +254,15 @@
           const item={code:request.code,name:request.name,category:request.category||"",price:Number(request.price||0),
             stock:Number(request.stock||0),minimum:Number(request.minimum||0),createdAt:Date.now(),approvedAt:Date.now(),
             approvedBy:window.CURRENT_USER?.name||window.CURRENT_USER?.email||"Administrador"};
-          await db(`products/${productKey(request.code)}`,"PUT",item);
+          // Se guarda el producto y se marca la solicitud como aprobada en una sola operación
+          await db("","PATCH",{[`products/${productKey(request.code)}`]:item,...reviewFields(key,"approved")});
           await sendDeviceEvent("REGISTERED",request.code,request.name);
           setMessage("requestMessage",`Producto "${request.name}" aprobado y guardado en el inventario.`,"ok");
         } else {
+          // La solicitud no se borra: queda como "rechazada" para que el trabajador vea el resultado
+          await db("","PATCH",reviewFields(key,"rejected"));
           setMessage("requestMessage",`Solicitud de "${request.name}" rechazada.`,"info");
         }
-        await db(`pendingProducts/${key}`,"DELETE");
         await refreshData();
       }catch(error){setMessage("requestMessage",error.message,"error");}
     });
@@ -255,14 +273,24 @@
     const p=Object.values(products).find(x=>cleanCode(x.code)===code);
     if(!p){setMessage("movementMessage","El código no corresponde a un producto registrado.","error");return;}
     if(!Number.isInteger(quantity)||quantity<1){setMessage("movementMessage","La cantidad debe ser un entero mayor que cero.","error");return;}
-    const current=Number(p.stock||0),next=type==="entrada"?current+quantity:current-quantity;
-    if(next<0){setMessage("movementMessage",`Stock insuficiente. Disponible: ${current}.`,"error");return;}
+    $("saveMovement").disabled=true;
     try{
-      await db(`products/${productKey(code)}/stock`,"PUT",next);
-      await db(`movements/m_${Date.now()}`,"PUT",{code,name:p.name,type,quantity,stockBefore:current,stockAfter:next,user:window.CURRENT_USER?.name || window.CURRENT_USER?.email || cleanCode($("movementUser").value),createdAt:Date.now()});
-      await sendDeviceEvent(type==="entrada"?"EXISTING":"NEW",code,p.name);await refreshData();
+      // Se lee el stock actual desde la base de datos (no el de pantalla) para no pisar cambios de otro usuario
+      const fresh=await db(`products/${productKey(code)}/stock`);
+      const current=Number(fresh ?? p.stock ?? 0),next=type==="entrada"?current+quantity:current-quantity;
+      if(next<0){setMessage("movementMessage",`Stock insuficiente. Disponible: ${current}.`,"error");return;}
+      const now=Date.now(),moveKey=`m_${now}_${Math.random().toString(36).slice(2,6)}`;
+      // Stock y movimiento se guardan juntos (operación atómica): o se guardan los dos o ninguno
+      await db("","PATCH",{
+        [`products/${productKey(code)}/stock`]:next,
+        [`movements/${moveKey}`]:{code,name:p.name,type,quantity,stockBefore:current,stockAfter:next,
+          user:window.CURRENT_USER?.name || window.CURRENT_USER?.email || cleanCode($("movementUser").value),
+          userUid:window.CURRENT_USER?.uid||"",createdAt:now}
+      });
+      await sendDeviceEvent(type==="entrada"?"ENTRADA":"SALIDA",code,p.name);await refreshData();
       setMessage("movementMessage",`${type==="entrada"?"Entrada":"Salida"} registrada. Nuevo stock: ${next}.`,"ok");$("movementQuantity").value=1;
     }catch(error){setMessage("movementMessage",error.message,"error");}
+    finally{$("saveMovement").disabled=false;}
   });
   if ($("exportCsv")) $("exportCsv").addEventListener("click",()=>{
     if (window.CURRENT_USER?.role !== "admin") return;

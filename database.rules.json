@@ -1,0 +1,39 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && ((auth.uid === $uid && !data.exists() && newData.child('role').val() === 'worker') || root.child('users').child(auth.uid).child('role').val() === 'admin')"
+      }
+    },
+    "products": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'worker')",
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$productId": {
+        "stock": {
+          ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'worker' && data.exists()",
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        }
+      }
+    },
+    "movements": {
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$moveId": {
+        ".write": "auth != null && !data.exists() && newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'worker')",
+        ".validate": "newData.hasChildren(['code','type','quantity','createdAt','userUid']) && newData.child('userUid').val() === auth.uid && (newData.child('type').val() === 'entrada' || newData.child('type').val() === 'salida') && newData.child('quantity').isNumber() && newData.child('quantity').val() >= 1"
+      }
+    },
+    "pendingProducts": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'worker')",
+      "$requestId": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'worker' && !data.exists() && newData.child('requestedByUid').val() === auth.uid && newData.child('status').val() === 'pending'))"
+      }
+    },
+    "device": {
+      ".read": "auth != null",
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'worker')"
+    }
+  }
+}
