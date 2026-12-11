@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101827">
+  <title>Panel trabajador | Inventario IoT</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">▦</div><div><h1>Inventario IoT</h1><div class="subhead">Control de productos y movimientos en tiempo real</div></div></div>
+  <div class="header-actions">
+    <span class="user-chip" id="loggedUser"></span>
+    <button class="btn secondary small-btn" id="logoutBtn" type="button">Cerrar sesión</button>
+    <div class="status" id="connectionStatus">● Conectando con Firebase...</div>
+  </div>
+</header>
+<main>
+  <section class="grid">
+    <div class="card"><small>Productos registrados</small><div class="metric" id="metricProducts">0</div><div class="metric-note">Referencias distintas</div></div>
+    <div class="card"><small>Unidades en stock</small><div class="metric" id="metricStock">0</div><div class="metric-note">Suma de existencias</div></div>
+    <div class="card"><small>Stock bajo</small><div class="metric" id="metricLow">0</div><div class="metric-note">En o bajo el mínimo</div></div>
+    <div class="card"><small>Movimientos registrados</small><div class="metric" id="metricMoves">0</div><div class="metric-note">Entradas y salidas</div></div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="scanner">Escanear</button>
+    <button class="tab" data-tab="products" id="productsTab">Consultar inventario</button>
+
+  </nav>
+
+  <section id="tab-scanner" class="tab-content">
+    <div class="layout">
+      <div class="panel">
+        <h2>Escanear código</h2>
+        <div class="actions">
+          <button class="btn" id="startScanner">Activar cámara</button>
+          <button class="btn secondary" id="stopScanner" disabled>Detener cámara</button>
+        </div>
+        <div id="reader"></div>
+        <p class="hint">En el teléfono, abre esta página mediante HTTPS y permite el acceso a la cámara. También puedes escribir el código manualmente.</p>
+        <div class="field top-space"><label for="manualCode">Código de barras o QR</label><input id="manualCode" placeholder="Ej.: 7801234567890" autocomplete="off"></div>
+        <button class="btn" id="searchCode">Buscar producto</button>
+        <div id="scanMessage" aria-live="polite"></div>
+        <div id="scanResult" class="scan-result hidden"></div>
+      </div>
+      <div class="panel">
+        <h2>Registrar movimiento</h2>
+        <div class="field"><label for="movementCode">Código del producto</label><input id="movementCode" placeholder="Escanea o escribe un código"></div>
+        <div class="row">
+          <div class="field"><label for="movementType">Tipo</label><select id="movementType"><option value="entrada">Entrada</option><option value="salida">Salida</option></select></div>
+          <div class="field"><label for="movementQuantity">Cantidad</label><input id="movementQuantity" type="number" min="1" step="1" value="1"></div>
+        </div>
+        <div class="field"><label for="movementUser">Responsable (opcional)</label><input id="movementUser" placeholder="Nombre de quien realiza el movimiento"></div>
+        <button class="btn success" id="saveMovement">Guardar movimiento</button>
+        <p class="hint">La salida no se permitirá si no hay suficientes unidades en stock.</p>
+        <div id="movementMessage" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-products" class="tab-content hidden">
+    <div class="layout">
+      <div class="panel">
+        <h2>Consulta de inventario</h2>
+        <p class="hint">Desde esta sección puedes revisar los productos y sus existencias. Para agregar o modificar productos, solicita apoyo al administrador.</p>
+        <div class="field"><label for="productFilter">Buscar producto</label><input id="productFilter" class="filter-input" placeholder="Buscar por código o nombre..."></div>
+      </div>
+      <div class="panel">
+        <h2>Solicitar producto nuevo</h2>
+        <p class="hint">Completa los datos. La solicitud quedará pendiente y el producto aparecerá en el inventario solamente cuando el administrador la apruebe.</p>
+        <form id="workerRequestForm">
+          <div class="field"><label for="requestCode">Código de barras o QR</label><input id="requestCode" required></div>
+          <div class="field"><label for="requestName">Nombre del producto</label><input id="requestName" required></div>
+          <div class="field"><label for="requestCategory">Categoría</label><input id="requestCategory"></div>
+          <div class="form-grid">
+            <div class="field"><label for="requestPrice">Precio (opcional)</label><input id="requestPrice" type="number" min="0" step="1" value="0"></div>
+            <div class="field"><label for="requestStock">Cantidad inicial</label><input id="requestStock" type="number" min="0" step="1" value="0" required></div>
+            <div class="field"><label for="requestMinimum">Stock mínimo</label><input id="requestMinimum" type="number" min="0" step="1" value="5" required></div>
+          </div>
+          <button class="btn" type="submit" id="sendRequestBtn">Enviar solicitud al administrador</button>
+        </form>
+        <div id="workerRequestMessage" aria-live="polite"></div>
+      </div>
+      <div class="panel">
+        <div class="section-head"><h2>Inventario disponible</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Código</th><th>Producto</th><th>Stock</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="productsTable"></tbody></table></div>
+        <div id="productsEmpty" class="empty">Todavía no hay productos registrados.</div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">Sistema IoT de inventario · Firebase Realtime Database</footer>
+</main>
+<script src="js/firebase-config.js"></script>
+<script type="module" src="js/auth-guard.js"></script>
+</body>
+</html>
